@@ -56,6 +56,20 @@ $results = @()
 $index = 0
 Start-Transcript -Path $log | Out-Null
 try {
+    Write-Host "`n[Preparation] Updating WinGet and package sources..." -ForegroundColor Cyan
+    try {
+        & winget.exe source update
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'Initial source update failed; continuing.' }
+        & winget.exe upgrade --id Microsoft.AppInstaller --exact --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+        if ($LASTEXITCODE -ne 0 -and ('{0:X8}' -f ([int]$LASTEXITCODE)) -ne '8A15002B') {
+            Write-Warning 'WinGet self-update unavailable or unsuccessful; continuing with existing version.'
+        }
+    } catch { Write-Warning "WinGet update: $($_.Exception.Message)" }
+    try {
+        & winget.exe source update
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'Source update failed; continuing with available sources.' }
+        & winget.exe --version
+    } catch { Write-Warning "Source update: $($_.Exception.Message)" }
     foreach ($entry in $packages) {
         $index++
         $name, $id, $source = $entry.Split('|')
