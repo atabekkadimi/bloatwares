@@ -79,6 +79,104 @@ try {
             $status = 'Skipped'; $detail = 'SkipStore requested'
         } else {
             try {
+                if ($id -eq 'RustDesk.RustDesk') {
+                    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/rustdesk/rustdesk/releases/latest' -Headers @{'User-Agent'='Windows-Setup'; 'Accept'='application/vnd.github+json'}
+                    $latest = [version]($release.tag_name -replace '^v','')
+                    $installed = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'RustDesk' } | ForEach-Object { $v = $null; if ([version]::TryParse($_.DisplayVersion,[ref]$v)) { $v } })
+                    if (@($installed | Where-Object { $_ -ge $latest }).Count -gt 0) {
+                        $status = 'Skipped'; $detail = "RustDesk is current ($latest)"; $code = 0
+                    } else {
+                        $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {'aarch64'} else {'x86_64'}
+                        $asset = @($release.assets | Where-Object { $_.name -match ('^rustdesk-.*-' + $arch + '\.msi and attempts an upgrade when available.
+                # Do not use --no-upgrade, --force, or security bypass flags.
+                $arguments = @('install','--id',$id,'--exact','--source',$source,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
+                & winget.exe @arguments
+                $code = $LASTEXITCODE
+                $hex = '{0:X8}' -f ([int]$code)
+                if ($code -eq 0) { $status = 'Success'; $detail = 'WinGet completed install or upgrade' }
+                elseif ($hex -eq '8A15002B') { $status = 'Skipped'; $detail = 'No applicable upgrade' }
+                elseif ($code -in @(3010,1641)) { $status = 'Success'; $detail = 'Restart required or initiated by installer' }
+                elseif ($id -eq 'Google.Chrome' -and $hex -eq '8A150011') {
+                    $msi = Join-Path $env:TEMP ("GoogleChrome-" + [guid]::NewGuid() + ".msi")
+                    try {
+                        Write-Host 'Chrome hash mismatch. Trying signed official Google MSI.' -ForegroundColor Yellow
+                        Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -OutFile $msi
+                        $sig = Get-AuthenticodeSignature $msi
+                        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Google LLC(,|$)') {
+                            throw 'Chrome digital signature verification failed.'
+                        }
+                        $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+                        $code = $p.ExitCode
+                        if ($code -in @(0,3010)) { $status = 'Success'; $detail = 'Official signed Google MSI installed; exit ' + $code }
+                        else { $detail = 'Google MSI failed; exit ' + $code }
+                    } finally { Remove-Item $msi -Force -ErrorAction SilentlyContinue }
+                }
+                else { $detail = "WinGet exit code 0x$hex" }
+                }
+            } catch { $detail = $_.Exception.Message }
+        }
+        $results += [pscustomobject]@{Name=$name; Id=$id; Source=$source; Status=$status; ExitCode=$code; Detail=$detail}
+        $results | Export-Csv -Path $csv -NoTypeInformation -Encoding UTF8
+        Write-Host "$status - $detail" -ForegroundColor $(if ($status -eq 'Failed') {'Red'} else {'Green'})
+    }
+    Write-Host "`nInstallation summary" -ForegroundColor Cyan
+    $results | Format-Table Name,Status,Detail -AutoSize
+    Write-Host "Log: $log`nCSV: $csv"
+} finally { Stop-Transcript | Out-Null }
+if (@($results | Where-Object Status -eq 'Failed').Count -gt 0) { Write-Warning 'Some packages failed. Review the logs and retry.' }
+) })
+                        if ($asset.Count -ne 1) { throw 'Expected exactly one official RustDesk MSI asset.' }
+                        $asset = $asset[0]
+                        if ($asset.digest -notmatch '^sha256:([a-fA-F0-9]{64}) and attempts an upgrade when available.
+                # Do not use --no-upgrade, --force, or security bypass flags.
+                $arguments = @('install','--id',$id,'--exact','--source',$source,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
+                & winget.exe @arguments
+                $code = $LASTEXITCODE
+                $hex = '{0:X8}' -f ([int]$code)
+                if ($code -eq 0) { $status = 'Success'; $detail = 'WinGet completed install or upgrade' }
+                elseif ($hex -eq '8A15002B') { $status = 'Skipped'; $detail = 'No applicable upgrade' }
+                elseif ($code -in @(3010,1641)) { $status = 'Success'; $detail = 'Restart required or initiated by installer' }
+                elseif ($id -eq 'Google.Chrome' -and $hex -eq '8A150011') {
+                    $msi = Join-Path $env:TEMP ("GoogleChrome-" + [guid]::NewGuid() + ".msi")
+                    try {
+                        Write-Host 'Chrome hash mismatch. Trying signed official Google MSI.' -ForegroundColor Yellow
+                        Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -OutFile $msi
+                        $sig = Get-AuthenticodeSignature $msi
+                        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Google LLC(,|$)') {
+                            throw 'Chrome digital signature verification failed.'
+                        }
+                        $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+                        $code = $p.ExitCode
+                        if ($code -in @(0,3010)) { $status = 'Success'; $detail = 'Official signed Google MSI installed; exit ' + $code }
+                        else { $detail = 'Google MSI failed; exit ' + $code }
+                    } finally { Remove-Item $msi -Force -ErrorAction SilentlyContinue }
+                }
+                else { $detail = "WinGet exit code 0x$hex" }
+            } catch { $detail = $_.Exception.Message }
+        }
+        $results += [pscustomobject]@{Name=$name; Id=$id; Source=$source; Status=$status; ExitCode=$code; Detail=$detail}
+        $results | Export-Csv -Path $csv -NoTypeInformation -Encoding UTF8
+        Write-Host "$status - $detail" -ForegroundColor $(if ($status -eq 'Failed') {'Red'} else {'Green'})
+    }
+    Write-Host "`nInstallation summary" -ForegroundColor Cyan
+    $results | Format-Table Name,Status,Detail -AutoSize
+    Write-Host "Log: $log`nCSV: $csv"
+} finally { Stop-Transcript | Out-Null }
+if (@($results | Where-Object Status -eq 'Failed').Count -gt 0) { Write-Warning 'Some packages failed. Review the logs and retry.' }
+) { throw 'Official release SHA256 digest unavailable.' }
+                        $expected = $Matches[1]
+                        if ($asset.browser_download_url -notlike 'https://github.com/rustdesk/rustdesk/releases/download/*') { throw 'Unexpected RustDesk download URL.' }
+                        $msi = Join-Path $env:TEMP ("RustDesk-" + [guid]::NewGuid() + ".msi")
+                        try {
+                            Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msi
+                            if ((Get-FileHash -Path $msi -Algorithm SHA256).Hash -ne $expected) { throw 'RustDesk SHA256 mismatch.' }
+                            $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+                            $code = $p.ExitCode
+                            if ($code -in @(0,3010)) { $status = 'Success'; $detail = "Official RustDesk MSI $latest installed; exit $code" }
+                            else { $detail = "RustDesk MSI failed; exit $code" }
+                        } finally { Remove-Item $msi -Force -ErrorAction SilentlyContinue }
+                    }
+                } else {
                 # WinGet install detects existing packages and attempts an upgrade when available.
                 # Do not use --no-upgrade, --force, or security bypass flags.
                 $arguments = @('install','--id',$id,'--exact','--source',$source,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
