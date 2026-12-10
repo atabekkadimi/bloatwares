@@ -88,6 +88,21 @@ try {
                 if ($code -eq 0) { $status = 'Success'; $detail = 'WinGet completed install or upgrade' }
                 elseif ($hex -eq '8A15002B') { $status = 'Skipped'; $detail = 'No applicable upgrade' }
                 elseif ($code -in @(3010,1641)) { $status = 'Success'; $detail = 'Restart required or initiated by installer' }
+                elseif ($id -eq 'Google.Chrome' -and $hex -eq '8A150011') {
+                    $msi = Join-Path $env:TEMP ("GoogleChrome-" + [guid]::NewGuid() + ".msi")
+                    try {
+                        Write-Host 'Chrome hash mismatch. Trying signed official Google MSI.' -ForegroundColor Yellow
+                        Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' -OutFile $msi
+                        $sig = Get-AuthenticodeSignature $msi
+                        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Google LLC(,|$)') {
+                            throw 'Chrome digital signature verification failed.'
+                        }
+                        $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+                        $code = $p.ExitCode
+                        if ($code -in @(0,3010)) { $status = 'Success'; $detail = 'Official signed Google MSI installed; exit ' + $code }
+                        else { $detail = 'Google MSI failed; exit ' + $code }
+                    } finally { Remove-Item $msi -Force -ErrorAction SilentlyContinue }
+                }
                 else { $detail = "WinGet exit code 0x$hex" }
             } catch { $detail = $_.Exception.Message }
         }
